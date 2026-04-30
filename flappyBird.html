@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Flappy Bird Clone - HTML5 Canvas</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: linear-gradient(145deg, #0a2f3a 0%, #06212a 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Courier New', 'VT323', monospace;
+            touch-action: manipulation;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            border-radius: 28px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.4);
+            background: #1a4c5c;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            cursor: pointer;
+            background: #70c5ce;
+        }
+
+        .info-panel {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-top: 18px;
+            gap: 30px;
+            background: #000000aa;
+            backdrop-filter: blur(4px);
+            padding: 8px 20px;
+            border-radius: 60px;
+            color: #f9f3d9;
+            font-weight: bold;
+            font-size: 1.4rem;
+            text-shadow: 2px 2px 0 #1e3a3f;
+        }
+
+        .score-box, .best-box {
+            background: #2c1e1a80;
+            padding: 6px 18px;
+            border-radius: 32px;
+            letter-spacing: 1px;
+        }
+
+        .best-box span, .score-box span {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+
+        .restart-hint {
+            margin-top: 12px;
+            font-size: 0.8rem;
+            background: #00000066;
+            padding: 5px 12px;
+            border-radius: 40px;
+            color: #ffe7b0;
+        }
+
+        button {
+            background: #e8b45e;
+            border: none;
+            font-family: inherit;
+            font-weight: bold;
+            font-size: 1rem;
+            padding: 6px 16px;
+            border-radius: 60px;
+            cursor: pointer;
+            color: #1e2f32;
+            transition: 0.1s linear;
+            box-shadow: 0 3px 0 #8b5a2b;
+        }
+        button:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #8b5a2b;
+        }
+
+        /* Ad placeholder style: real AdMob will replace content */
+        .ad-container {
+            width: 100%;
+            max-width: 320px;
+            margin-top: 15px;
+            min-height: 70px;
+            background: #00000055;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            color: #ffecb3;
+            backdrop-filter: blur(2px);
+            font-family: monospace;
+            transition: all 0.2s;
+        }
+        .ad-label {
+            background: #000000aa;
+            padding: 4px 12px;
+            border-radius: 24px;
+            font-size: 0.7rem;
+        }
+
+        @media (max-width: 500px) {
+            .info-panel { font-size: 1rem; padding: 5px 12px; gap: 15px; }
+            .score-box, .best-box { padding: 2px 12px; }
+            .restart-hint { font-size: 0.7rem; }
+        }
+    </style>
+</head>
+<body>
+<div>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+        <div class="info-panel">
+            <div class="score-box">🐤 SCORE: <span id="currentScore">0</span></div>
+            <div class="best-box">🏆 BEST: <span id="highScore">0</span></div>
+            <button id="resetGameBtn">🔄 RESTART</button>
+        </div>
+        <div class="restart-hint">
+            💡 Tap / Space / Click → Flap!  |  Avoid pipes
+        </div>
+        <!-- AdMob AD PLACEMENT ZONE: Game Over screen area (shown on death, ready for admob) -->
+        <div id="gameOverAdContainer" class="ad-container" style="display: none;">
+            <div class="ad-label">📺 AD PLACEMENT (AdMob)</div>
+            <!-- 
+                ===================================================
+                ===   ADMOB INTEGRATION READY                     ==
+                ===   Insert your AdMob banner or interstitial   ==
+                ===   inside this container when game over.      ==
+                ===   For real app: call your AdMob SDK here.    ==
+                ===================================================
+            -->
+        </div>
+    </div>
+</div>
+
+<script>
+    (function(){
+        // ---------- CANVAS ----------
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // ---------- GAME DIMENSIONS ----------
+        const W = 400, H = 600;
+        canvas.width = W;
+        canvas.height = H;
+
+        // ---------- GAME STATE ----------
+        let gameRunning = true;      // false = game over
+        let score = 0;
+        let highScore = 0;
+
+        // Load highscore from localStorage
+        try {
+            const stored = localStorage.getItem('flappyHighScore');
+            if(stored !== null && !isNaN(parseInt(stored))) {
+                highScore = parseInt(stored);
+            } else {
+                highScore = 0;
+            }
+        } catch(e) { highScore = 0; }
+        document.getElementById('highScore').innerText = highScore;
+
+        // ---------- BIRD ----------
+        const BIRD_RADIUS = 14;
+        let bird = {
+            x: 70,
+            y: H/2,
+            vy: 0,
+            gravity: 0.25,
+            jumpPower: -5.2,
+            rotation: 0
+        };
+
+        // ---------- PIPE CONFIG ----------
+        const PIPE_WIDTH = 55;
+        const PIPE_GAP = 125;       // gap height for bird to pass
+        const PIPE_SPACING = 180;    // horizontal distance between pipe pairs
+        let pipes = [];
+        let frameCounter = 0;
+        let pipeSpawnCounter = 0;
+        const PIPE_SPAWN_FRAMES = 95;  // ~ 1.6 sec at 60fps
+
+        // Helper: generate random pipe y (top pipe bottom edge)
+        function getRandomPipeTop() {
+            const minTop = 55;
+            const maxTop = H - PIPE_GAP - 55;
+            return Math.floor(Math.random() * (maxTop - minTop + 1) + minTop);
+        }
+
+        function addPipe() {
+            const topHeight = getRandomPipeTop();
+            pipes.push({
+                x: W,
+                width: PIPE_WIDTH,
+                topHeight: topHeight,
+                bottomY: topHeight + PIPE_GAP,
+                counted: false   // whether score already given for this pipe pair
+            });
+        }
+
+        // reset pipes and bird/score fully
+        function fullReset() {
+            gameRunning = true;
+            score = 0;
+            document.getElementById('currentScore').innerText = "0";
+            bird.y = H/2;
+            bird.vy = 0;
+            bird.rotation = 0;
+            pipes = [];
+            frameCounter = 0;
+            pipeSpawnCounter = 12;   // quick first pipe
+            // start with two pipes for better flow
+            addPipe();
+            // additional offset: second pipe after spacing
+            let secondPipe = {
+                x: W + PIPE_SPACING,
+                width: PIPE_WIDTH,
+                topHeight: getRandomPipeTop(),
+                bottomY: 0,
+                counted: false
+            };
+            secondPipe.bottomY = secondPipe.topHeight + PIPE_GAP;
+            pipes.push(secondPipe);
+            // hide game over ad container
+            const adDiv = document.getElementById('gameOverAdContainer');
+            if(adDiv) adDiv.style.display = 'none';
+        }
+
+        // update high score UI + local storage
+        function updateHighScoreUI() {
+            if(score > highScore) {
+                highScore = score;
+                try {
+                    localStorage.setItem('flappyHighScore', highScore);
+                } catch(e) {}
+                document.getElementById('highScore').innerText = highScore;
+            }
+        }
+
+        // collision detection: bird (circle) vs pipes + boundaries
+        function checkCollisions() {
+            // top and bottom boundaries
+            if(bird.y - BIRD_RADIUS <= 0 || bird.y + BIRD_RADIUS >= H) {
+                return true; // dead
+            }
+
+            // pipe collisions
+            for(let i=0; i<pipes.length; i++) {
+                const p = pipes[i];
+                // AABB - circle collision: find closest point on rectangle to circle center
+                const rectLeft = p.x;
+                const rectRight = p.x + PIPE_WIDTH;
+                // top pipe rectangle: (0 to p.topHeight)
+                const topRectBottom = p.topHeight;
+                // Bottom pipe rectangle: (p.bottomY to H)
+                const bottomRectTop = p.bottomY;
+
+                // check top pipe
+                if(bird.x + BIRD_RADIUS > rectLeft && bird.x - BIRD_RADIUS < rectRight) {
+                    // y-range of top pipe: from 0 to topHeight
+                    let closestY = Math.max(0, Math.min(bird.y, topRectBottom));
+                    let dx = bird.x - closestX(bird.x, rectLeft, rectRight);
+                    let dy = bird.y - closestY;
+                    if(dx*dx + dy*dy < BIRD_RADIUS * BIRD_RADIUS) {
+                        return true;
+                    }
+                    // if bird center within horizontal, also check if bird penetrates top pipe body
+                    if(bird.y - BIRD_RADIUS < topRectBottom) return true;
+                }
+
+                // check bottom pipe
+                if(bird.x + BIRD_RADIUS > rectLeft && bird.x - BIRD_RADIUS < rectRight) {
+                    let closestY = Math.max(bottomRectTop, Math.min(bird.y, H));
+                    let dx = bird.x - closestX(bird.x, rectLeft, rectRight);
+                    let dy = bird.y - closestY;
+                    if(dx*dx + dy*dy < BIRD_RADIUS * BIRD_RADIUS) {
+                        return true;
+                    }
+                    if(bird.y + BIRD_RADIUS > bottomRectTop) return true;
+                }
+            }
+            return false;
+        }
+
+        function closestX(px, left, right) {
+            if(px < left) return left;
+            if(px > right) return right;
+            return px;
+        }
+
+        // update score: if bird passes pipe and not counted yet
+        function updateScoreAndPipeLogic() {
+            for(let i=0; i<pipes.length; i++) {
+                const p = pipes[i];
+                if(!p.counted && p.x + PIPE_WIDTH < bird.x) {
+                    p.counted = true;
+                    score++;
+                    document.getElementById('currentScore').innerText = score;
+                    updateHighScoreUI();
+                    // optional: play sound vibe? just visual
+                }
+            }
+        }
+
+        // update pipes movement, remove offscreen
+        function updatePipes() {
+            for(let i=0; i<pipes.length; i++) {
+                pipes[i].x -= 2.3;   // movement speed
+            }
+            // remove pipes that are offscreen (x + width < 0)
+            pipes = pipes.filter(p => p.x + PIPE_WIDTH > 0);
+        }
+
+        // spawn new pipes based on frame delay
+        function handlePipeSpawning() {
+            if(!gameRunning) return;
+            if(pipeSpawnCounter <= 0) {
+                addPipe();
+                pipeSpawnCounter = PIPE_SPAWN_FRAMES;
+            } else {
+                pipeSpawnCounter--;
+            }
+        }
+
+        // bird physics and rotation
+        function updateBird() {
+            if(!gameRunning) return;
+            bird.vy += bird.gravity;
+            bird.y += bird.vy;
+            // set rotation based on velocity (smooth)
+            let targetRot = Math.min(Math.max(bird.vy * 0.12, -0.9), 1.2);
+            bird.rotation = targetRot;
+        }
+
+        // flap action (jump)
+        function flap() {
+            if(!gameRunning) {
+                // if game over -> restart when tapping? but we let restart button or tap? Better: tap on game over = restart?
+                // but to keep standard: explicit reset button. But we also allow if game over, tap to restart? 
+                // Could be convenient: but to avoid unintended we just reset via button, but also game over could have screen.
+                // For better UX: we treat tap/space during game over as restart, but we will also handle from inside flap (restart if gameover)
+                // We'll make it restart friendly: If game is not running, call fullReset() and then flap again so bird jumps.
+                fullReset();
+                flap(); // one jump after reset
+                return;
+            }
+            // Only jump if game running
+            bird.vy = bird.jumpPower;
+            bird.rotation = -0.7;
+        }
+
+        // show game over screen visual + AD container visible
+        function setGameOver() {
+            if(!gameRunning) return;
+            gameRunning = false;
+
+            // Show game over ad container (for Admob banner or call interstitial)
+            const adContainer = document.getElementById('gameOverAdContainer');
+            if(adContainer) {
+                adContainer.style.display = 'flex';
+                // You can place any banner ad code here. For real integration:
+                // if (typeof admob !== 'undefined') { admob.showBanner(); } 
+                // This container is fully ready to host AdMob banner or inline ad.
+                // For demo, we just show placeholder text.
+                // Developers: inside this div you can load your admob banner with ad unit ID.
+                adContainer.innerHTML = `
+                    <div class="ad-label" style="background:#2c1e1a; padding:9px 18px;">
+                        🎮 GAME OVER - SCORE: ${score}<br>
+                        📢 [AdMob Placement Ready] <br>
+                        <span style="font-size:10px;">Insert banner/interstitial code here</span>
+                    </div>
+                `;
+                // Also you can dispatch custom event for external ad framework.
+                const adEvent = new CustomEvent('flappyGameOver', { detail: { score: score } });
+                window.dispatchEvent(adEvent);
+            }
+        }
+
+        // Game Update Loop (physics, collisions)
+        function gameUpdate() {
+            if(gameRunning) {
+                updateBird();
+                updatePipes();
+                updateScoreAndPipeLogic();
+                handlePipeSpawning();
+
+                // collision check after updates
+                if(checkCollisions()) {
+                    setGameOver();
+                }
+            }
+        }
+
+        // -------------------- DRAW EVERYTHING --------------------
+        function drawBackground() {
+            // sky gradient
+            const grad = ctx.createLinearGradient(0, 0, 0, H);
+            grad.addColorStop(0, '#4cb3cf');
+            grad.addColorStop(0.7, '#6fcbdf');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+            // clouds
+            ctx.fillStyle = '#ffffffc0';
+            ctx.beginPath();
+            ctx.ellipse(60, 70, 35, 28, 0, 0, Math.PI*2);
+            ctx.ellipse(100, 55, 40, 32, 0, 0, Math.PI*2);
+            ctx.ellipse(140, 70, 30, 26, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = '#ffffffb0';
+            ctx.beginPath();
+            ctx.ellipse(300, 120, 40, 30, 0, 0, Math.PI*2);
+            ctx.ellipse(340, 105, 35, 28, 0, 0, Math.PI*2);
+            ctx.fill();
+            // ground
+            ctx.fillStyle = '#dab86c';
+            ctx.fillRect(0, H-38, W, 38);
+            ctx.fillStyle = '#b87c3a';
+            ctx.fillRect(0, H-40, W, 6);
+            // grass
+            ctx.fillStyle = '#6a994e';
+            for(let i=0;i<12;i++) {
+                ctx.fillRect(i*35, H-42, 18, 8);
+            }
+        }
+
+        function drawPipes() {
+            for(let p of pipes) {
+                // top pipe
+                ctx.fillStyle = '#2d6a4f';
+                ctx.shadowBlur = 0;
+                ctx.fillRect(p.x, 0, PIPE_WIDTH, p.topHeight);
+                ctx.fillStyle = '#1b4d3e';
+                ctx.fillRect(p.x-4, p.topHeight-32, PIPE_WIDTH+8, 32);
+                ctx.fillStyle = '#40916c';
+                ctx.fillRect(p.x, p.topHeight-28, PIPE_WIDTH, 28);
+                // pipe opening rim
+                ctx.fillStyle = '#d4a373';
+                ctx.fillRect(p.x-2, p.topHeight-8, PIPE_WIDTH+4, 10);
+                
+                // bottom pipe
+                const bottomPipeTop = p.bottomY;
+                const bottomPipeHeight = H - bottomPipeTop;
+                ctx.fillStyle = '#2d6a4f';
+                ctx.fillRect(p.x, bottomPipeTop, PIPE_WIDTH, bottomPipeHeight);
+                ctx.fillStyle = '#1b4d3e';
+                ctx.fillRect(p.x-4, bottomPipeTop, PIPE_WIDTH+8, 32);
+                ctx.fillStyle = '#40916c';
+                ctx.fillRect(p.x, bottomPipeTop+4, PIPE_WIDTH, 28);
+                ctx.fillStyle = '#d4a373';
+                ctx.fillRect(p.x-2, bottomPipeTop, PIPE_WIDTH+4, 10);
+            }
+        }
+
+        function drawBird() {
+            ctx.save();
+            ctx.translate(bird.x, bird.y);
+            ctx.rotate(bird.rotation);
+            // bird body
+            ctx.shadowBlur = 4;
+            ctx.shadowColor = "#00000040";
+            ctx.beginPath();
+            ctx.ellipse(0, 0, BIRD_RADIUS, BIRD_RADIUS*0.9, 0, 0, Math.PI*2);
+            ctx.fillStyle = '#f4d03f';
+            ctx.fill();
+            ctx.fillStyle = '#e67e22';
+            ctx.beginPath();
+            ctx.ellipse(-3, -3, 4, 4, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = '#2c3e50';
+            ctx.beginPath();
+            ctx.arc(4, -2, 2.8, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(5.2, -3, 1, 0, Math.PI*2);
+            ctx.fill();
+            // beak
+            ctx.fillStyle = '#e67e22';
+            ctx.beginPath();
+            ctx.moveTo(11, -2);
+            ctx.lineTo(18, -1);
+            ctx.lineTo(11, 1);
+            ctx.fill();
+            // wing
+            ctx.fillStyle = '#f1c40f';
+            ctx.beginPath();
+            ctx.ellipse(-5, 3, 7, 4, -0.5, 0, Math.PI*2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawScoreOnGameOver() {
+            if(!gameRunning) {
+                ctx.font = 'bold 30px "Courier New", monospace';
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#f8f3e2';
+                ctx.shadowColor = '#000000aa';
+                ctx.fillText('GAME OVER', W/2-100, H/2-70);
+                ctx.font = 'bold 22px monospace';
+                ctx.fillStyle = '#ffdd99';
+                ctx.fillText('SCORE: '+score, W/2-65, H/2-15);
+                ctx.font = '16px monospace';
+                ctx.fillStyle = '#ffe3b3';
+                ctx.fillText('press RESTART or TAP', W/2-105, H/2+40);
+            }
+        }
+
+        function drawInstructions() {
+            if(gameRunning && pipes.length === 0) {
+                ctx.font = 'bold 14px monospace';
+                ctx.fillStyle = '#ffffffcc';
+                ctx.fillText('⬆️ Tap / Space / Click', W/2-110, 60);
+            }
+        }
+
+        function draw() {
+            drawBackground();
+            drawPipes();
+            drawBird();
+            drawScoreOnGameOver();
+            drawInstructions();
+            // extra: draw frame info
+            ctx.font = 'bold 14px monospace';
+            ctx.fillStyle = '#1e2f2f';
+            ctx.fillText(`🏆 BEST: ${highScore}`, 15, 45);
+        }
+
+        // ---------- ANIMATION LOOP ----------
+        function gameLoop() {
+            gameUpdate();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ---------- EVENT HANDLERS (tap, space, click) ----------
+        function handleJump(e) {
+            e.preventDefault();
+            flap();
+        }
+
+        // Reset function for button and also if needed
+        function resetGame() {
+            fullReset();
+            // ensure ad container hidden
+            const adDiv = document.getElementById('gameOverAdContainer');
+            if(adDiv) adDiv.style.display = 'none';
+            // also force any ad cleanup? but display none hides.
+            // reset counters
+            bird.vy = 0;
+            gameRunning = true;
+        }
+
+        // -------- attach events --------
+        canvas.addEventListener('click', (e) => {
+            e.preventDefault();
+            flap();
+        });
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            flap();
+        });
+        window.addEventListener('keydown', (e) => {
+            if(e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                flap();
+            }
+        });
+        document.getElementById('resetGameBtn').addEventListener('click', (e) => {
+            e.preventDefault();
+            resetGame();
+        });
+        // Also re-tap on game over screen canvas -> restart if desired (modern mechanics)
+        // but we also call same flap restart logic: flap already handles gameover -> fullReset + flap.
+        // so we do nothing extra.
+
+        // initialize game pipes and start
+        fullReset();
+        // give initial pipes 
+        addPipe();
+        pipeSpawnCounter = 15;
+        // start loop
+        gameLoop();
+
+        // For demonstration: if any external AdMob library is loaded, hook ready.
+        console.log('Flappy Bird Ready! AdMob container shown at game over. Insert your ad unit ID inside #gameOverAdContainer');
+        // Provide a global utility to update best score
+        window.updateHighScoreManually = function(newScore) {
+            if(newScore > highScore) {
+                highScore = newScore;
+                localStorage.setItem('flappyHighScore', highScore);
+                document.getElementById('highScore').innerText = highScore;
+            }
+        };
+    })();
+</script>
+</body>
+</html>
